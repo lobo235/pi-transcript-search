@@ -1,0 +1,38 @@
+{
+  "name": "pi-transcript-search",
+  "version": "0.1.0",
+  "description": "A read-only pi tool that searches every agent's past transcripts on the host (pi, Claude Code, codex/cwc, agy) for the current project, with per-message thinking-block access.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "npm run typecheck && node --test \"src/**/*.test.ts\" && npm run smoke",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "smoke": "node load-smoke.mjs",
+    "check-pack": "node scripts/check-pack.ts",
+    "harness": "node scripts/harness.ts",
+    "warm-index": "node scripts/warm-index.ts"
+  },
+  "dependencies": {
+    "@myko/core": "^6.5.13"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@types/node": "^24",
+    "typebox": "^1.0.0",
+    "typescript": "^5.7.0"
+  },
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "files": [
+    "src/**/*.ts",
+    "!src/**/*.test.ts",
+    "pi-compat.json",
+    "config.example.json",
+    "CONTEXT.md",
+    "CHANGELOG.md",
+    "docs/adr/"
+  ]
+}

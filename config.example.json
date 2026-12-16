@@ -1,0 +1,8 @@
+{
+  "_comment": "Copy to transcript-search.json in pi's agent dir (~/.pi/agent, or PI_CODING_AGENT_DIR). Read fresh on every tool call, so an edit needs no restart. Every key is optional; a missing or malformed file is the defaults. extraStores: ADDITIONAL transcript locations to index on top of the four default stores (pi ~/.pi/agent/sessions incl. the per-session agents/<session>/ tree, claude ~/.claude/projects, codex ~/.codex/sessions, agy ~/.gemini/antigravity-cli/conversations). Each entry is {path, harness?, project?}: path is a directory scanned recursively (absolute or ~/...; ~ is expanded) for that harness's transcript files (.jsonl, or .db for agy); harness defaults to pi; project optionally labels the transcripts instead of deriving it from the git repo. This is how a host whose sessions write transcripts somewhere non-default (an orchestrator's per-session store, a custom --session-dir, a second harness root) is indexed without forking the package. overrides: the lesson-projects pattern, one 'repo-or-dir -> project' per line with '#' comments, mapping a transcript's directory to a project name (a '-> -' line excludes the directory).",
+  "extraStores": [
+    { "path": "~/dev/my-project/.pi/custom-sessions", "harness": "pi" },
+    { "path": "~/shared/claude-root", "harness": "claude", "project": "shared" }
+  ],
+  "overrides": ""
+}

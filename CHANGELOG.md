@@ -1,0 +1,48 @@
+# Changelog
+
+pi-transcript-search: a read-only pi tool that searches every agent's past transcripts on the host
+(pi, Claude Code, codex/cwc, agy) for the current project, with per-message thinking-block access.
+
+SemVer + tags. The format follows Keep a Changelog.
+
+## [Unreleased]
+
+## [v0.1.0] - 2026-12-16
+
+First release. One read-only tool, `transcript_search`, with three actions sharing one FTS5 index and
+one address scheme.
+
+### Added
+
+- **search** — project-scoped FTS5 + BM25 over every harness's transcripts on this host. Outcome-rich
+  hits: each carries the step's status (exit code / isError), a first line of output, and a Date/Time,
+  so the "error string in an exit-0 result" case is visible at search time. Capped and ranked.
+- **read** — the full content of one hit by its address.
+- **thinking** — the thinking block(s) around an address, fetched from the raw file. Thinking is
+  addressable but never searched.
+- **Four format adapters** (pi, Claude Code, codex/cwc, agy) normalizing each transcript shape into one
+  Row the index stores.
+- **Per-host SQLite FTS5 index** (`node:sqlite`, no native dependency) at
+  `~/.local/state/pi-transcript-search/index.db` (XDG state, never synced) — a rebuildable cache, keyed
+  on (path, size, mtime), refreshed incrementally on every tool call so search is up-to-the-minute,
+  including the agent's own active session. The file is PERSISTENT, so a second session on the same
+  host starts warm instead of re-indexing the host; it runs in WAL mode with a busy timeout so several
+  sessions share one index without locking each other, and an unusable file is moved aside rather than
+  failing the session. `npm run warm-index` pre-builds it (857 transcripts / 680 s measured, one-time).
+- **Project scoping** by git-repo identity, with an operator override/exclusion map.
+- **Roster bridge** — a hit from a live agent names it (marshal nickname), joined at query time from the
+  live roster over the daemon's websocket, keyed on the SESSION id: a pi row on `pi-<sha1(transcriptPath)>`
+  (marshal-pi's own id), other harnesses on their recorded session id. Best-effort throughout — gated on
+  marshal being loaded, and silent without a daemon.
+- **Store discovery** across the four default stores, including an orchestrator's per-session
+  `agents/<session>/--<cwd-slug>--/` tree, PLUS operator-configured **extra stores** (additional
+  transcript locations scanned recursively) so a host with non-default transcript paths is indexed
+  without forking the package.
+- **Config** (`transcript-search.json` in pi's agent dir): `extraStores` and `overrides`, read fresh on
+  every tool call; a missing or malformed file is the defaults.
+- Load smoke (pi's jiti transform), unit suite, and CI (ubuntu/macos/windows, node 22.19 + 24).
+- **Integration harness** (`npm run harness`) — drives the real registered tool's `execute()` against
+  this host's real transcripts on the two projects with the most harness coverage on it (one spanning
+  all four harnesses, a second spanning several), DISCOVERED rather than named so the harness runs on
+  any host, asserting discovery, scoping, four-harness coverage, ranked search, `read`,
+  `thinking`, the nickname join, project separation, and index persistence. Exit code is the verdict.
