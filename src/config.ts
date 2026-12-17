@@ -9,6 +9,7 @@
  * package adoptable by the community AND usable with custom transcript paths.
  */
 import { readFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -37,8 +38,10 @@ export interface SearchConfig {
 export const DEFAULT_CONFIG: SearchConfig = { extraStores: [], overrides: "" };
 
 function expandHome(p: string): string {
-  if (p === "~") return process.env.HOME ?? "";
-  if (p.startsWith("~/")) return path.join(process.env.HOME ?? "", p.slice(2));
+  // HOME is a POSIX name; Windows carries the same thing in USERPROFILE, which os.homedir() reads.
+  const home = process.env.HOME ?? os.homedir();
+  if (p === "~") return home;
+  if (p.startsWith("~/")) return path.join(home, p.slice(2));
   return p;
 }
 

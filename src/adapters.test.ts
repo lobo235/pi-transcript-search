@@ -122,7 +122,7 @@ test("readConfig: extraStores parse, ~ expands, harness defaults to pi, malforme
   const cfg = readConfig(file);
   assert.equal(cfg.extraStores.length, 2, "only the two well-formed entries survive");
   assert.equal(cfg.extraStores[0].harness, "pi", "omitted harness defaults to pi");
-  assert.ok(cfg.extraStores[0].path.endsWith("custom/sessions"), "~ expanded");
+  assert.ok(cfg.extraStores[0].path.endsWith(path.join("custom", "sessions")), "~ expanded");
   assert.ok(!cfg.extraStores[0].path.startsWith("~"), "~ is expanded, not kept");
   assert.equal(cfg.extraStores[1].harness, "claude");
   assert.equal(cfg.overrides, "/repo -> named\n# comment\n");
