@@ -66,7 +66,15 @@ jobs:
             || { echo "npm $npm_version is older than 11.5.1, which trusted publishing needs" >&2; exit 1; }
       - name: Publish
         run: |
+          name="$(node -p "require('./package.json').name")"
           version="$(node -p "require('./package.json').version")"
+          # A version already on npm is not republished: npm refuses to publish over an existing
+          # version, and a package bootstrapped by a token publish (before this workflow's trusted
+          # publisher existed) would otherwise fail its release run on every re-run.
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already on npm; skipping publish"
+            exit 0
+          fi
           case "$version" in
             *-*) npm publish --access public --tag next ;;
             *) npm publish --access public ;;
