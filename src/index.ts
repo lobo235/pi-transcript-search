@@ -45,10 +45,17 @@ export function openIndexDb(file = indexDbPath()): DatabaseSync {
   const open = (): DatabaseSync => {
     mkdirSync(path.dirname(file), { recursive: true });
     const db = new DatabaseSync(file);
-    // Several agent sessions share one host index: WAL lets readers run beside a writer, and a
-    // busy_timeout turns a concurrent rebuild into a wait instead of a "database is locked" error.
-    db.exec("PRAGMA journal_mode = WAL");
-    db.exec("PRAGMA busy_timeout = 5000");
+    try {
+      // Several agent sessions share one host index: WAL lets readers run beside a writer, and a
+      // busy_timeout turns a concurrent rebuild into a wait instead of a "database is locked" error.
+      db.exec("PRAGMA journal_mode = WAL");
+      db.exec("PRAGMA busy_timeout = 5000");
+    } catch (err) {
+      // Close BEFORE rethrowing: on Windows an open handle blocks the renameSync below, so an
+      // unclosed handle turns "moved aside and retried" into the :memory: fallback.
+      db.close();
+      throw err;
+    }
     return db;
   };
   try {
