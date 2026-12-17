@@ -7,6 +7,12 @@ SemVer + tags. The format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+
+- `~` paths in `extraStores` expand with `os.homedir()` when `HOME` is unset: Windows carries the same
+  value in `USERPROFILE`, which `os.homedir()` reads, so a `~` path resolved to an empty home there.
+  The config test's separator-sensitive assertion now joins with `path.join`.
+
 ## [v0.1.0] - 2026-12-16
 
 First release. One read-only tool, `transcript_search`, with three actions sharing one FTS5 index and
