@@ -52,6 +52,35 @@ test("tail refresh parses only the appended bytes and continues L<seq> addresses
   index.close();
 });
 
+test("rows rewritten by an older build (no source offsets / stale row_seq) are self-healed on the next change", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  const file = path.join(dir, "t.jsonl");
+  writeFileSync(file, session + msg("kept line"));
+  const index = makeIndex(dir);
+  index.reindexFile(file, "pi", "p", "s1");
+  const db = (index as unknown as { db: DatabaseSync }).db;
+  // Simulate 0.1.2 reindexing the file in full: addresses restart at L0, source_offset NULL, and
+  // the files bookkeeping (row_seq, indexed_bytes) is left stale.
+  db.exec(`UPDATE rows SET source_offset = NULL WHERE path = '${file}'`);
+  db.prepare("UPDATE files SET row_seq = 99 WHERE path = ?").run(file);
+
+  appendFileSync(file, msg("appended after old rewrite"));
+  index.refresh();
+
+  const rows = db.prepare("SELECT address, content, source_offset AS off FROM rows WHERE path = ? ORDER BY id").all(file) as {
+    address: string; content: string; off: number | null;
+  }[];
+  assert.equal(rows.length, 2, "no duplicate rows from a tail append onto stale bookkeeping");
+  assert.deepEqual(rows.map((r) => r.address), ["L0", "L1"]);
+  assert.ok(rows.every((r) => typeof r.off === "number"), "the full re-parse restored source offsets");
+  const f = db.prepare("SELECT row_seq, indexed_bytes, size FROM files WHERE path = ?").get(file) as {
+    row_seq: number; indexed_bytes: number; size: number;
+  };
+  assert.equal(f.row_seq, 2);
+  assert.equal(f.indexed_bytes, f.size);
+  index.close();
+});
+
 test("a partial trailing line is not indexed until its newline arrives", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
   const file = path.join(dir, "t.jsonl");

@@ -1,6 +1,6 @@
 {
   "name": "pi-transcript-search",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "A read-only pi tool that searches every agent's past transcripts on the host (pi, Claude Code, codex/cwc, agy) for the current project, with per-message thinking-block access.",
   "type": "module",
   "license": "MIT",

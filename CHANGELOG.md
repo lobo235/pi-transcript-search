@@ -5,6 +5,17 @@ pi-transcript-search: a read-only pi tool that searches every agent's past trans
 
 SemVer + tags. The format follows Keep a Changelog.
 
+## [v0.1.4] - 2026-12-18
+
+### Fixed
+
+- **Self-heal when an older build shares the index**: a session still running 0.1.2/0.1.3 could
+  re-index a grown transcript in full (rows without `source_offset`, addresses restarting at `L0`)
+  while leaving `files.row_seq`/`indexed_bytes` untouched; the next tail refresh then appended onto
+  stale bookkeeping and duplicated addresses. `appendTail` now verifies the stored row count matches
+  `row_seq` and that no row for the file lacks `source_offset`, and falls back to a full re-parse
+  when it does not.
+
 ## [v0.1.3] - 2026-12-18
 
 ### Changed

@@ -332,7 +332,8 @@ export class TranscriptIndex {
   /**
    * Index only the bytes appended since the last refresh. Returns false when the file must be
    * re-parsed whole: it shrank, its head/boundary fingerprint changed (a rewrite), it was never
-   * seeded, or it is agy (SQLite, whose steps are updated in place — not append-only).
+   * seeded, its stored rows disagree with the file's bookkeeping, or it is agy (SQLite, whose steps
+   * are updated in place — not append-only).
    */
   private appendTail(k: FileRow, st: Stats): boolean {
     if (k.harness === "agy") return false;
@@ -346,6 +347,13 @@ export class TranscriptIndex {
     } catch {
       return false;
     }
+    // Self-heal: an older build sharing this index can rewrite a file's rows (no source offsets,
+    // addresses restarting at L0) while leaving files.row_seq/indexed_bytes untouched. Appending
+    // onto those rows would duplicate addresses and lose offsets, so verify the stored rows match
+    // the bookkeeping and fall back to a full re-parse when they do not.
+    const actual = Number((this.db.prepare("SELECT COUNT(*) AS n FROM rows WHERE path = ?").get(k.path) as { n: number }).n);
+    if (actual !== seq) return false;
+    if (this.db.prepare("SELECT 1 FROM rows WHERE path = ? AND source_offset IS NULL LIMIT 1").get(k.path)) return false;
 
     const last = this.db
       .prepare("SELECT cwd, timestamp FROM rows WHERE path = ? ORDER BY id DESC LIMIT 1")
