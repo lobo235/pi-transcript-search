@@ -32,7 +32,11 @@ first line, an opaque address, the raw path, and the transcript's cwd.
 
 **Address**:
 The opaque per-adapter token the `read` and `thinking` actions key on to fetch full content from the raw
-file (a line index for the JSONL harnesses, a step index for agy). Never parsed by the tool.
+file (a row ordinal for the JSONL harnesses, a step index for agy). Never parsed by the tool.
+
+**Source offset**:
+The byte offset of the raw line a row came from — where the `thinking` action seeks to read that
+row's thinking blocks without streaming the file.
 
 **Outcome** (status / first line):
 What a tool step produced: an exit code (bash), `isError` (MCP), or undefined. The first line of a tool
@@ -54,10 +58,16 @@ session on the host opens it warm instead of paying the cold build again, and se
 without locking each other.
 
 **Refresh**:
-The incremental re-index: on every tool call, any file whose (size, mtime) changed is re-parsed. This is
-what makes search up-to-the-minute, including the agent's OWN active session (the open file is indexed
-too). `npm run warm-index` is the full pass, for pre-building a host's index; there is no watcher and
-no timer.
+The incremental re-index: on every tool call, any file whose (size, mtime) changed is refreshed — a
+JSONL transcript by parsing only its **Tail**, an agy store or a transcript whose fingerprint changed
+whole. This is what makes search up-to-the-minute, including the agent's OWN active session (the open
+file is indexed too). `npm run warm-index` is the full pass, for pre-building a host's index; there is
+no watcher and no timer.
+
+**Tail**:
+The bytes appended to a JSONL transcript since its last **Refresh** — the only part of a changed
+transcript that is parsed; a shrunken file or a head/boundary fingerprint mismatch re-parses the
+file whole.
 
 **Harness**:
 The integration check (`npm run harness`) that drives the real tool against this host's real

@@ -31,35 +31,68 @@ function bound(text: string): string {
  * `thinking` action reads a huge raw file the same way (tool.ts).
  */
 export function* readLines(path: string, chunk = 1 << 20): Generator<string> {
+  for (const l of readLinesAt(path, 0, chunk)) yield l.text;
+}
+
+export interface LineAt {
+  text: string;
+  /** Absolute byte offset of the line's first byte. */
+  offset: number;
+  /** False for a final line without a trailing newline (a partial write, not yet a line). */
+  complete: boolean;
+}
+
+/**
+ * Like readLines, but yields each line's byte offset and starts at `fromByte` (a line boundary) —
+ * what the tail re-index needs to parse only what was appended and record where each row lives.
+ */
+export function* readLinesAt(path: string, fromByte = 0, chunk = 1 << 20): Generator<LineAt> {
   const fd = openSync(path, "r");
   try {
     let leftover: Buffer = Buffer.alloc(0);
+    let base = fromByte; // absolute offset of leftover[0] / the next unread byte
+    let pos = fromByte;
     const buf = Buffer.alloc(chunk);
     let n: number;
-    while ((n = readSync(fd, buf, 0, chunk, null)) > 0) {
+    while ((n = readSync(fd, buf, 0, chunk, pos)) > 0) {
       const data = Buffer.concat([leftover, buf.subarray(0, n)]);
       let start = 0;
       for (let i = 0; i < data.length; i++) {
         if (data[i] !== 0x0a) continue;
-        yield data.toString("utf8", start, i);
+        yield { text: data.toString("utf8", start, i), offset: base + start, complete: true };
         start = i + 1;
       }
       leftover = Buffer.from(data.subarray(start)); // copy: a partial line outlives `data`
+      base += start;
+      pos += n;
     }
-    if (leftover.length) yield leftover.toString("utf8");
+    if (leftover.length) yield { text: leftover.toString("utf8"), offset: base, complete: false };
   } finally {
     closeSync(fd);
   }
 }
 
+/** Prior state and byte offset for a tail parse; absent for a full parse. */
+export interface ParseOptions {
+  /** Byte offset to start reading from — a line boundary (the tail re-index). */
+  fromByte?: number;
+  /** First L-sequence number for emitted rows (continues the file's address sequence). */
+  seq?: number;
+  /** Prior transcript metadata, for a tail parse that does not see the header line. */
+  sessionId?: string;
+  cwd?: string;
+  timestamp?: string;
+}
+
 /** pi: JSONL. First line {type:session, id, timestamp, cwd}; message/tool entries follow. */
-export function parsePi(path: string, _harness: Harness, project: string): Row[] {
+export function parsePi(path: string, _harness: Harness, project: string, opts: ParseOptions = {}): Row[] {
   const rows: Row[] = [];
-  let sessionId = "";
-  let timestamp = "";
-  let cwd: string | undefined;
-  for (const line of readLines(path)) {
-    if (!line.trim()) continue;
+  let seq = opts.seq ?? 0;
+  let sessionId = opts.sessionId ?? "";
+  let timestamp = opts.timestamp ?? "";
+  let cwd = opts.cwd;
+  for (const { text: line, offset, complete } of readLinesAt(path, opts.fromByte ?? 0)) {
+    if (!complete || !line.trim()) continue;
     let o: Record<string, unknown>;
     try { o = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
     if (o.type === "session") { sessionId = String(o.id ?? ""); timestamp = String(o.timestamp ?? ""); cwd = o.cwd ? String(o.cwd) : undefined; continue; }
@@ -67,15 +100,15 @@ export function parsePi(path: string, _harness: Harness, project: string): Row[]
     if (o.type === "message") {
       const m = o.message as Record<string, unknown> | undefined;
       const text = textOf(m?.content ?? o.content);
-      if (text) rows.push({ project, harness: "pi", sessionId, timestamp: ts, kind: "message", content: text, address: `L${rows.length}`, path, cwd });
+      if (text) rows.push({ project, harness: "pi", sessionId, timestamp: ts, kind: "message", content: text, address: `L${seq++}`, path, cwd, sourceOffset: offset });
     } else if (o.type === "tool_call" || o.type === "toolUse") {
       const name = String(o.toolName ?? o.name ?? "");
       const args = JSON.stringify(o.arguments ?? o.args ?? {});
-      rows.push({ project, harness: "pi", sessionId, timestamp: ts, kind: "tool_call", content: `${name} ${args}`.trim(), address: `L${rows.length}`, path, cwd });
+      rows.push({ project, harness: "pi", sessionId, timestamp: ts, kind: "tool_call", content: `${name} ${args}`.trim(), address: `L${seq++}`, path, cwd, sourceOffset: offset });
     } else if (o.type === "tool_result" || o.type === "toolResult") {
       const text = textOf(o.content ?? o.text);
       const status = o.isError === true ? "error" : o.exitCode !== undefined ? `exit ${o.exitCode}` : undefined;
-      rows.push({ project, harness: "pi", sessionId, timestamp: ts, kind: "tool_result", content: bound(text), status, firstLine: firstLine(text), address: `L${rows.length}`, path, cwd });
+      rows.push({ project, harness: "pi", sessionId, timestamp: ts, kind: "tool_result", content: bound(text), status, firstLine: firstLine(text), address: `L${seq++}`, path, cwd, sourceOffset: offset });
     }
   }
   return rows;
@@ -84,13 +117,14 @@ export function parsePi(path: string, _harness: Harness, project: string): Row[]
 /** claude: JSONL. Entries carry sessionId/leafUuid/type; message content is an array of blocks.
  *  The cwd is NOT on line 1 — it rides the `attachment` entries (first one ~line 9), so it is
  *  captured as soon as any entry carries it and stamped on every row. */
-export function parseClaude(path: string, _harness: Harness, project: string): Row[] {
+export function parseClaude(path: string, _harness: Harness, project: string, opts: ParseOptions = {}): Row[] {
   const rows: Row[] = [];
-  let sessionId = "";
-  let timestamp = "";
-  let cwd: string | undefined;
-  for (const line of readLines(path)) {
-    if (!line.trim()) continue;
+  let seq = opts.seq ?? 0;
+  let sessionId = opts.sessionId ?? "";
+  let timestamp = opts.timestamp ?? "";
+  let cwd = opts.cwd;
+  for (const { text: line, offset, complete } of readLinesAt(path, opts.fromByte ?? 0)) {
+    if (!complete || !line.trim()) continue;
     let o: Record<string, unknown>;
     try { o = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
     if (o.sessionId) sessionId = String(o.sessionId);
@@ -101,16 +135,16 @@ export function parseClaude(path: string, _harness: Harness, project: string): R
     const role = String(msg?.role ?? o.role ?? "");
     if (role === "user" || role === "assistant") {
       const text = textOf(msg?.content ?? o.content);
-      if (text) rows.push({ project, harness: "claude", sessionId, timestamp: ts, kind: "message", content: text, address: `L${rows.length}`, path, cwd });
+      if (text) rows.push({ project, harness: "claude", sessionId, timestamp: ts, kind: "message", content: text, address: `L${seq++}`, path, cwd, sourceOffset: offset });
     }
     // tool_use / tool_result blocks live inside message content arrays:
     for (const block of blocksOf(msg?.content ?? o.content)) {
       if (block.type === "tool_use") {
-        rows.push({ project, harness: "claude", sessionId, timestamp: ts, kind: "tool_call", content: `${block.name ?? ""} ${JSON.stringify(block.input ?? {})}`.trim(), address: `L${rows.length}`, path, cwd });
+        rows.push({ project, harness: "claude", sessionId, timestamp: ts, kind: "tool_call", content: `${block.name ?? ""} ${JSON.stringify(block.input ?? {})}`.trim(), address: `L${seq++}`, path, cwd, sourceOffset: offset });
       } else if (block.type === "tool_result") {
         const text = textOf(block.content);
         const status = block.is_error === true ? "error" : undefined;
-        rows.push({ project, harness: "claude", sessionId, timestamp: ts, kind: "tool_result", content: bound(text), status, firstLine: firstLine(text), address: `L${rows.length}`, path, cwd });
+        rows.push({ project, harness: "claude", sessionId, timestamp: ts, kind: "tool_result", content: bound(text), status, firstLine: firstLine(text), address: `L${seq++}`, path, cwd, sourceOffset: offset });
       }
     }
   }
@@ -118,13 +152,14 @@ export function parseClaude(path: string, _harness: Harness, project: string): R
 }
 
 /** codex/cwc: JSONL. session_meta payload carries session_id + cwd; then response/item entries. */
-export function parseCodex(path: string, _harness: Harness, project: string): Row[] {
+export function parseCodex(path: string, _harness: Harness, project: string, opts: ParseOptions = {}): Row[] {
   const rows: Row[] = [];
-  let sessionId = "";
-  let timestamp = "";
-  let cwd: string | undefined;
-  for (const line of readLines(path)) {
-    if (!line.trim()) continue;
+  let seq = opts.seq ?? 0;
+  let sessionId = opts.sessionId ?? "";
+  let timestamp = opts.timestamp ?? "";
+  let cwd = opts.cwd;
+  for (const { text: line, offset, complete } of readLinesAt(path, opts.fromByte ?? 0)) {
+    if (!complete || !line.trim()) continue;
     let o: Record<string, unknown>;
     try { o = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
     const payload = (o.payload ?? {}) as Record<string, unknown>;
@@ -135,14 +170,14 @@ export function parseCodex(path: string, _harness: Harness, project: string): Ro
       const role = String(item.role ?? "");
       if (role === "user" || role === "assistant") {
         const text = textOf(item.content);
-        if (text) rows.push({ project, harness: "codex", sessionId, timestamp: ts, kind: "message", content: text, address: `L${rows.length}`, path, cwd });
+        if (text) rows.push({ project, harness: "codex", sessionId, timestamp: ts, kind: "message", content: text, address: `L${seq++}`, path, cwd, sourceOffset: offset });
       }
       for (const block of blocksOf(item.content)) {
         if (block.type === "function_call" || block.type === "custom_tool_call") {
-          rows.push({ project, harness: "codex", sessionId, timestamp: ts, kind: "tool_call", content: `${block.name ?? ""} ${String(block.arguments ?? block.input ?? "")}`.trim(), address: `L${rows.length}`, path, cwd });
+          rows.push({ project, harness: "codex", sessionId, timestamp: ts, kind: "tool_call", content: `${block.name ?? ""} ${String(block.arguments ?? block.input ?? "")}`.trim(), address: `L${seq++}`, path, cwd, sourceOffset: offset });
         } else if (block.type === "function_call_output" || block.type === "custom_tool_call_output") {
           const text = textOf(block.output ?? block.content);
-          rows.push({ project, harness: "codex", sessionId, timestamp: ts, kind: "tool_result", content: bound(text), firstLine: firstLine(text), address: `L${rows.length}`, path, cwd });
+          rows.push({ project, harness: "codex", sessionId, timestamp: ts, kind: "tool_result", content: bound(text), firstLine: firstLine(text), address: `L${seq++}`, path, cwd, sourceOffset: offset });
         }
       }
     }
@@ -154,7 +189,7 @@ export function parseCodex(path: string, _harness: Harness, project: string): Ro
  *  trajectory metadata blob; each step is a protobuf blob in `steps.step_payload` (step_type 132 is
  *  a tool call carrying its name + args, every other type is a message/thinking step whose text is
  *  the blob's longest printable run). Verified against the host's 63 conversations. */
-export function parseAgy(path: string, _harness: Harness, project: string): Row[] {
+export function parseAgy(path: string, _harness: Harness, project: string, _opts: ParseOptions = {}): Row[] {
   const rows: Row[] = [];
   const sessionId = basename(path).replace(/\.db$/, "");
   const db = new DatabaseSync(path, { readOnly: true });
@@ -303,7 +338,7 @@ function blocksOf(content: unknown): Record<string, unknown>[] {
 }
 
 /** The adapter for a harness. */
-export function adapterFor(harness: Harness): (path: string, harness: Harness, project: string) => Row[] {
+export function adapterFor(harness: Harness): (path: string, harness: Harness, project: string, opts?: ParseOptions) => Row[] {
   switch (harness) {
     case "pi": return parsePi;
     case "claude": return parseClaude;

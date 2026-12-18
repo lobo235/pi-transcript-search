@@ -74,7 +74,7 @@ export function openIndexDb(file = indexDbPath()): DatabaseSync {
 export default function transcriptSearchExtension(pi: ExtensionAPI): void {
   const index = new TranscriptIndex({
     db: openIndexDb(),
-    parse: (filePath, harness, project) => adapterFor(harness)(filePath, harness, project),
+    parse: (filePath, harness, project, opts) => adapterFor(harness)(filePath, harness, project, opts),
   });
   // NO factory-time rebuild: the shared index is persistent and warm, and every `transcript_search`
   // refreshes before querying (tool.ts), so freshness lives where it is observed. Measured 2026-12-17:
@@ -109,10 +109,11 @@ export default function transcriptSearchExtension(pi: ExtensionAPI): void {
 
 /** Index any NOT-YET-INDEXED discovered store, then refresh changed ones. Runs lazily before each
  *  `transcript_search` (tool.ts) — NOT at factory time and NOT on every tool call: the shared index
- *  means one refresh re-parses every transcript that grew since the last one (0.5-6 s measured,
- *  dominated by the largest changed file), which is what made the old per-tool_call hook and the
- *  factory rebuild slow. Each new file's cwd is read with a bounded peek (stores.ts) so the project
- *  is the transcript's recorded git identity, not its slug directory. */
+ *  makes one refresh parse only the tail each transcript gained since the last one (bounded by the
+ *  new bytes, milliseconds), which is what made the old per-tool_call hook and the factory rebuild
+ *  slow. Each new file's cwd is read with a bounded peek (stores.ts) so the project is the
+ *  transcript's recorded git identity, not its slug directory. The first refresh after a schema
+ *  upgrade also runs the one-time heavy migration (see fts.ts). */
 export function rebuildIndex(index: TranscriptIndex): void {
   const config = readConfig();
   const overrides = parseOverrideMap(config.overrides);

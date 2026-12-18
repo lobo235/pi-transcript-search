@@ -50,14 +50,14 @@ test("a sidecar orphan above max(id) is healed, so the next transcript still ind
   // transcript to be indexed collides with them — a bare "constraint failed" that reached pi as a
   // failed extension LOAD, which is why this is a load-time bug and not a search-time one.
   db.exec(`INSERT INTO rows_fts (rowid, content) VALUES (${max + 1}, 'orphan'), (${max + 2}, 'orphan')`);
-  assert.ok(db.prepare("SELECT 1 FROM rows_fts WHERE rowid > ? LIMIT 1").get(max), "the orphan is planted");
+  assert.ok(db.prepare("SELECT 1 FROM rows_fts_docsize WHERE id > ? LIMIT 1").get(max), "the orphan is planted");
 
   const healed = new TranscriptIndex({ db, parse: () => [row(1), row(2)] });
   healed.reindexFile(file, "pi", "p", "s2"); // must not throw
 
   const n = (sql: string): number => Number((db.prepare(sql).get() as { n: number }).n);
   assert.equal(n(`SELECT COUNT(*) AS n FROM rows WHERE path = '${file}'`), 2);
-  assert.equal(n(`SELECT COUNT(*) AS n FROM rows_fts WHERE rowid NOT IN (SELECT id FROM rows)`), 0,
+  assert.equal(n(`SELECT COUNT(*) AS n FROM rows_fts_docsize WHERE id NOT IN (SELECT id FROM rows)`), 0,
     "no orphan survives: the sidecar and rows agree");
   db.close();
 });

@@ -9,17 +9,22 @@ One tool, `transcript_search`, three actions sharing one index and one address s
   step's status (exit code / isError), a first line of output, and a Date/Time, so "an error string in
   an exit-0 result" is visible at search time. A hit from a live agent names it, so you can DM it.
 - **read** — the full content of one hit by its address.
-- **thinking** — the thinking block(s) around an address. Thinking is addressable but never searched.
+- **thinking** — the thinking block(s) around an address, fetched from that row's own raw line (by
+  stored byte offset) rather than streaming the file. Thinking is addressable but never searched.
 
 The index is a per-host SQLite FTS5 cache (`node:sqlite`, no native dependency) at
-`~/.local/state/pi-transcript-search/index.db` (XDG state, never synced), rebuilt incrementally
-on every tool call from the transcripts themselves — so search is up-to-the-minute, including your own
-active session. Transcripts are the source of truth; the index is disposable. It runs in WAL mode so
-several agent sessions on one host share it without locking each other.
+`~/.local/state/pi-transcript-search/index.db` (XDG state, never synced), refreshed incrementally
+before every search: a JSONL transcript that grew is tail-parsed (only the appended bytes, guarded
+by a head + boundary fingerprint; a rewrite or shrunken file re-parses whole), so search is
+up-to-the-minute — including your own active session — without re-reading large files. Transcripts
+are the source of truth; the index is disposable. It runs in WAL mode so several agent sessions on
+one host share it without locking each other.
 
 The first build indexes every transcript on the host: measured at **857 transcripts / 680 s**. That is
 a one-time cost — later sessions only index new and changed files — and
-`npm run warm-index` pays it ahead of time instead of at a session's first tool call.
+`npm run warm-index` pays it ahead of time instead of at a session's first tool call. Upgrading from
+v0.1.2 or earlier runs a one-time migration on the first refresh (re-parse for source offsets,
+external-content FTS rebuild, VACUUM) that the search waits on once, then every later search is fast.
 
 ## Install
 

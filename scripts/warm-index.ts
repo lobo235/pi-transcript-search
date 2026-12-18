@@ -26,7 +26,7 @@ const project = (dir: string): string => {
 
 const config = readConfig();
 const discovered = discoverStores(config.extraStores);
-const index = new TranscriptIndex({ db: openIndexDb(), parse: (p, h, pr) => adapterFor(h)(p, h, pr) });
+const index = new TranscriptIndex({ db: openIndexDb(), parse: (p, h, pr, opts) => adapterFor(h)(p, h, pr, opts) });
 const known = index.knownPaths();
 let built = 0;
 for (const d of discovered) {

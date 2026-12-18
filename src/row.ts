@@ -37,6 +37,8 @@ export interface Row {
   address: string;
   /** Raw file path the address resolves against (for read/thinking). */
   path: string;
+  /** Byte offset of the raw line this row came from (undefined for agy, whose store is SQLite). */
+  sourceOffset?: number;
   /**
    * The transcript's recorded working directory (pi/codex carry it; claude/agy best-effort). The
    * marshal nickname join bridges on this: cwd selects the project, the claim file picks WHICH agent

@@ -26,7 +26,7 @@ test("parsePi turns messages and tool calls/results into rows", () => {
       JSON.stringify({ type: "message", timestamp: "2026-12-16T00:00:01Z", message: { role: "user", content: "how do I fix the flaky test" } }),
       JSON.stringify({ type: "tool_call", timestamp: "2026-12-16T00:00:02Z", toolName: "bash", arguments: { command: "npm test" } }),
       JSON.stringify({ type: "tool_result", timestamp: "2026-12-16T00:00:03Z", content: "Error submitting job: 403 Permission denied\nmore", exitCode: 0 }),
-    ].join("\n"),
+    ].join("\n") + "\n",
   );
   const rows = parsePi(file, "pi", "proj");
   assert.equal(rows.length, 3, "session header is not a row; message + tool_call + tool_result are");
@@ -49,7 +49,7 @@ test("FTS5 index searches a project and ranks by BM25", () => {
       JSON.stringify({ type: "session", id: "s1", timestamp: "2026-12-16T00:00:00Z", cwd: "/x/y" }),
       JSON.stringify({ type: "message", timestamp: "2026-12-16T00:00:01Z", message: { role: "user", content: "the consul grant was missing entirely" } }),
       JSON.stringify({ type: "message", timestamp: "2026-12-16T00:00:02Z", message: { role: "assistant", content: "consul is now granted to caddy-edge" } }),
-    ].join("\n"),
+    ].join("\n") + "\n",
   );
   const index = new TranscriptIndex({ parse: (p, h, proj) => adapterFor(h)(p, h, proj) });
   index.reindexFile(file, "pi", "proj", "s1");

@@ -12,7 +12,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 
 import { TranscriptIndex } from "./fts.ts";
-import { readLines } from "./adapters.ts";
+import { readLines, readLinesAt } from "./adapters.ts";
 import { type RosterIndex, nicknameFor } from "./roster.ts";
 import type { Row } from "./row.ts";
 
@@ -80,7 +80,8 @@ export function registerTool(pi: ExtensionAPI, deps: ToolDeps): void {
           if (rows.length === 0) return text(`No row at ${path} ${address}.`);
           return text(rows.map(formatFull).join("\n\n"));
         }
-        return text(thinkingAround(path, address));
+        const rows = deps.index.byAddress(path, address);
+        return text(thinkingAround(path, address, rows[0]?.sourceOffset));
       }
       return text(`Unknown action: ${String(action)}.`);
     },
@@ -106,29 +107,60 @@ function formatFull(r: Row): string {
   return `[${r.harness}/${r.kind}] ${r.sessionId.slice(0, 8)} · ${r.timestamp}${status} · ${r.address}\n${r.content}`;
 }
 
-/** Fetch the thinking block(s) around an address from the raw file (addressable-only). Streams the
- *  file so a ~2 GB transcript reads (readLines, adapters.ts). */
-function thinkingAround(path: string, address: string): string {
+/** Fetch the thinking block(s) for an address. With a stored source offset that is ONE seek + read
+ *  of the row's raw line; rows indexed before offsets existed fall back to streaming the file. */
+function thinkingAround(path: string, address: string, sourceOffset?: number): string {
   try {
-    const lines = readLines(path);
-    const target = address.startsWith("L") ? Number(address.slice(1)) : Number(address.slice(1));
+    if (sourceOffset != null) {
+      const out: string[] = [];
+      for (const ln of readLinesAt(path, sourceOffset)) {
+        if (!ln.complete) break;
+        try {
+          out.push(...thinkingBlocksOf(JSON.parse(ln.text) as Record<string, unknown>));
+        } catch {
+          /* not a JSON line */
+        }
+        break; // the row's own line
+      }
+      return out.length ? out.join("\n\n---\n\n") : `No thinking blocks found at ${address} in ${path}.`;
+    }
     const out: string[] = [];
-    for (const line of lines) {
+    for (const line of readLines(path)) {
       if (!line.trim()) continue;
       let o: Record<string, unknown>;
       try { o = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
-      const thinking = (o.thinking ?? (o.message as Record<string, unknown> | undefined)?.thinking ?? o.content) as unknown;
-      if (typeof thinking === "string" && thinking.trim()) out.push(thinking);
-      else if (Array.isArray(thinking)) {
-        for (const b of thinking) {
-          const blk = b as Record<string, unknown>;
-          if (blk.type === "thinking" && typeof blk.thinking === "string") out.push(blk.thinking);
-        }
-      }
+      out.push(...thinkingBlocksOf(o));
     }
-    void target;
     return out.length ? out.join("\n\n---\n\n") : `No thinking blocks found in ${path}.`;
   } catch (err) {
     return `Could not read ${path}: ${String(err)}`;
   }
+}
+
+/** The thinking blocks inside one transcript entry: a top-level thinking string, the message's
+ *  thinking, or thinking/reasoning blocks in its content arrays (pi, claude). */
+function thinkingBlocksOf(o: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const fromBlocks = (v: unknown): void => {
+    if (typeof v === "string") {
+      if (v.trim()) out.push(v);
+      return;
+    }
+    if (!Array.isArray(v)) return;
+    for (const b of v) {
+      const blk = b as Record<string, unknown> | null;
+      if (!blk || typeof blk !== "object") continue;
+      if (blk.type !== "thinking" && blk.type !== "reasoning") continue;
+      const t = blk.thinking ?? blk.text ?? blk.summary;
+      if (typeof t === "string" && t.trim()) out.push(t);
+    }
+  };
+  fromBlocks(o.thinking);
+  const msg = o.message as Record<string, unknown> | undefined;
+  if (msg) {
+    fromBlocks(msg.thinking);
+    fromBlocks(msg.content);
+  }
+  fromBlocks(o.content);
+  return out;
 }

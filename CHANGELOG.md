@@ -5,6 +5,29 @@ pi-transcript-search: a read-only pi tool that searches every agent's past trans
 
 SemVer + tags. The format follows Keep a Changelog.
 
+## [v0.1.3] - 2026-12-18
+
+### Changed
+
+- **Tail-only refresh**: a JSONL transcript that grew is re-parsed only from its last indexed byte
+  (guarded by a head + boundary fingerprint; a shrunken or rewritten file still re-parses whole).
+  Previously every changed transcript — e.g. a 3.45 GB session that gained one message — was
+  re-read and re-inserted in full, which is what made a search hang for tens of seconds while a
+  large session grew. Appendices keep the opaque address sequence (`L<seq>`) continuing from a
+  stored `row_seq`. agy stores stay on a full re-parse (their steps are updated in place, not
+  append-only).
+- **`thinking` is O(1)**: every row stores `source_offset` (the byte offset of its raw line) and the
+  `thinking` action seeks straight to that line instead of streaming the whole file (~46 s on the
+  largest session). Rows indexed before the migration fall back to the old scan until the backfill
+  runs.
+- **Index hygiene**: `rows_fts` is now an external-content FTS5 table (`content='rows'`), dropping
+  the duplicate copy of every row's text, and `VACUUM` + WAL truncate runs after the migration
+  (index ~7.1 GB → ~4 GB; ~3 GB of free pages from churn reclaimed).
+- One-time migration on first refresh after upgrade: `ALTER TABLE files` (tail-tracking columns),
+  `rows.source_offset`, `CREATE INDEX rows(path)`, existing files seeded from their current state,
+  then a backfill re-parse for `source_offset` + FTS rebuild + `VACUUM` (~10 min on this host's
+  7.1 GB index; paid once, by whichever search comes first).
+
 ## [v0.1.2] - 2026-12-17
 
 ### Changed
