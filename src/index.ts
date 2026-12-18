@@ -76,7 +76,10 @@ export default function transcriptSearchExtension(pi: ExtensionAPI): void {
     db: openIndexDb(),
     parse: (filePath, harness, project) => adapterFor(harness)(filePath, harness, project),
   });
-  rebuildIndex(index);
+  // NO factory-time rebuild: the shared index is persistent and warm, and every `transcript_search`
+  // refreshes before querying (tool.ts), so freshness lives where it is observed. Measured 2026-12-17:
+  // the factory rebuild re-parsed 4 changed transcripts for 56% of a fresh pi's startup CPU (11.8 s of
+  // 21 s), and on a loaded host stretched the session->model_change window to ~129 s.
 
   // The live marshal roster, filled IN PLACE by the wire below so the tool's reference stays live
   // across updates: a session that goes live or dies is reflected without re-registering the tool.
@@ -104,12 +107,12 @@ export default function transcriptSearchExtension(pi: ExtensionAPI): void {
   });
 }
 
-/** Index any NOT-YET-INDEXED discovered store, then refresh changed ones. Run once at factory time
- *  and then lazily before each `transcript_search` — NOT on every tool call: the shared index means
- *  one refresh re-parses every transcript that grew since the last one (~0.5-1.5 s, dominated by the
- *  largest changed file), which is what made the old per-tool_call hook slow. Each new file's cwd is
- *  read with a bounded peek (stores.ts) so the project is the transcript's recorded git identity,
- *  not its slug directory. */
+/** Index any NOT-YET-INDEXED discovered store, then refresh changed ones. Runs lazily before each
+ *  `transcript_search` (tool.ts) — NOT at factory time and NOT on every tool call: the shared index
+ *  means one refresh re-parses every transcript that grew since the last one (0.5-6 s measured,
+ *  dominated by the largest changed file), which is what made the old per-tool_call hook and the
+ *  factory rebuild slow. Each new file's cwd is read with a bounded peek (stores.ts) so the project
+ *  is the transcript's recorded git identity, not its slug directory. */
 export function rebuildIndex(index: TranscriptIndex): void {
   const config = readConfig();
   const overrides = parseOverrideMap(config.overrides);

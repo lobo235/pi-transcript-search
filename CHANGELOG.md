@@ -5,13 +5,16 @@ pi-transcript-search: a read-only pi tool that searches every agent's past trans
 
 SemVer + tags. The format follows Keep a Changelog.
 
-## [Unreleased]
+## [v0.1.2] - 2026-12-17
 
-### Fixed
+### Changed
 
-- `~` paths in `extraStores` expand with `os.homedir()` when `HOME` is unset: Windows carries the same
-  value in `USERPROFILE`, which `os.homedir()` reads, so a `~` path resolved to an empty home there.
-  The config test's separator-sensitive assertion now joins with `path.join`.
+- The factory-time index rebuild is gone. The shared index is persistent and warm, and every
+  `transcript_search` refreshes before querying, so freshness lives where it is observed. Measured
+  2026-12-17 (CDP `--cpu-prof` on a fresh headless pi): the factory rebuild re-parsed 4 changed
+  transcripts for **56% of a fresh pi's startup CPU (11.8 s of 21 s)**, and the first pi to start
+  after transcripts grew paid it while every later pi found them indexed — on a loaded host that
+  stretched the session→model_change window toward the ~129 s launches Lobo reported.
 
 ## [v0.1.1] - 2026-12-17
 
@@ -22,6 +25,12 @@ SemVer + tags. The format follows Keep a Changelog.
   re-parses every transcript that grew since the last one (0.5–1.5 s measured, dominated by the
   largest changed file — up to ~3.3 GB); on a busy host that made the tool add up to ~1.5 s to
   every unrelated tool call. Search is still up-to-the-minute.
+
+### Fixed
+
+- `~` paths in `extraStores` expand with `os.homedir()` when `HOME` is unset: Windows carries the same
+  value in `USERPROFILE`, which `os.homedir()` reads, so a `~` path resolved to an empty home there.
+  The config test's separator-sensitive assertion now joins with `path.join`.
 
 ## [v0.1.0] - 2026-12-16
 
