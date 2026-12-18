@@ -78,12 +78,6 @@ export default function transcriptSearchExtension(pi: ExtensionAPI): void {
   });
   rebuildIndex(index);
 
-  pi.on("tool_call", async () => {
-    // Incremental refresh on EVERY tool call: search is up-to-the-minute, including the agent's own
-    // active session (the open file is tail-appended and re-indexed when it changed).
-    rebuildIndex(index);
-  });
-
   // The live marshal roster, filled IN PLACE by the wire below so the tool's reference stays live
   // across updates: a session that goes live or dies is reflected without re-registering the tool.
   const roster = new Map<string, RosterEntry>();
@@ -106,13 +100,16 @@ export default function transcriptSearchExtension(pi: ExtensionAPI): void {
     index,
     currentProject,
     roster,
+    refresh: () => rebuildIndex(index),
   });
 }
 
-/** Index any NOT-YET-INDEXED discovered store, then refresh changed ones. New files only, so a
- *  tool-call refresh stays cheap: the stat check in refresh() handles changed files. Each new
- *  file's cwd is read with a bounded peek (stores.ts) so the project is the transcript's recorded
- *  git identity, not its slug directory. */
+/** Index any NOT-YET-INDEXED discovered store, then refresh changed ones. Run once at factory time
+ *  and then lazily before each `transcript_search` — NOT on every tool call: the shared index means
+ *  one refresh re-parses every transcript that grew since the last one (~0.5-1.5 s, dominated by the
+ *  largest changed file), which is what made the old per-tool_call hook slow. Each new file's cwd is
+ *  read with a bounded peek (stores.ts) so the project is the transcript's recorded git identity,
+ *  not its slug directory. */
 export function rebuildIndex(index: TranscriptIndex): void {
   const config = readConfig();
   const overrides = parseOverrideMap(config.overrides);

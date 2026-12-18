@@ -13,6 +13,16 @@ SemVer + tags. The format follows Keep a Changelog.
   value in `USERPROFILE`, which `os.homedir()` reads, so a `~` path resolved to an empty home there.
   The config test's separator-sensitive assertion now joins with `path.join`.
 
+## [v0.1.1] - 2026-12-17
+
+### Changed
+
+- The index refresh moved out of the per-`tool_call` hook and into the `transcript_search` execute,
+  so it fires before each SEARCH instead of after every tool call. A refresh of the shared index
+  re-parses every transcript that grew since the last one (0.5–1.5 s measured, dominated by the
+  largest changed file — up to ~3.3 GB); on a busy host that made the tool add up to ~1.5 s to
+  every unrelated tool call. Search is still up-to-the-minute.
+
 ## [v0.1.0] - 2026-12-16
 
 First release. One read-only tool, `transcript_search`, with three actions sharing one FTS5 index and

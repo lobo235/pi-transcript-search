@@ -109,7 +109,9 @@ interface ToolSpec {
 }
 let tool: ToolSpec | undefined;
 const rosterMap = new Map<string, RosterEntry>();
-const deps: ToolDeps = { index, currentProject: MCP_LABEL, roster: rosterMap };
+// The harness index is a hermetic :memory: index of fixture files only, so its refresh re-indexes
+// the KNOWN (fixture) files — not rebuildIndex, which would discover this host's whole real corpus.
+const deps: ToolDeps = { index, currentProject: MCP_LABEL, roster: rosterMap, refresh: () => { index.refresh(); } };
 registerTool({ registerTool: (spec: ToolSpec) => { tool = spec; } } as unknown as ExtensionAPI, deps);
 const call = (params: Record<string, unknown>): Promise<string> =>
   tool!.execute("harness", params).then((r) => r.content.map((c) => c.text).join("\n"));

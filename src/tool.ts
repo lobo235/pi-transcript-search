@@ -40,6 +40,9 @@ export interface ToolDeps {
    * re-registering the tool.
    */
   roster: RosterIndex;
+  /** Re-index changed transcripts. Called before each search so results are up-to-the-minute,
+   *  instead of on every tool call (a shared-index refresh re-parses every transcript that grew). */
+  refresh: () => void;
 }
 
 export function registerTool(pi: ExtensionAPI, deps: ToolDeps): void {
@@ -62,6 +65,7 @@ export function registerTool(pi: ExtensionAPI, deps: ToolDeps): void {
       };
       if (action === "search") {
         if (!query) return text("`query` is required for action=search.");
+        deps.refresh();
         const project = (params as { project?: string }).project ?? deps.currentProject;
         const bounded = Math.min(MAX_LIMIT, Math.max(1, Math.trunc(limit ?? DEFAULT_LIMIT) || DEFAULT_LIMIT));
         const hits = deps.index.search(project, query, bounded);
