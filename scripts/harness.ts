@@ -15,7 +15,7 @@
  *
  * Run: npm run harness   (node scripts/harness.ts)
  */
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -281,7 +281,8 @@ check(`scoping: ${name(OPS_LABEL)} search returns only its own rows`, opsHits.le
 // ---- persistence: the index is a per-host FILE, so a second session starts warm -----
 check("persistence: the index path is this host's XDG state, never synced", indexDbPath().endsWith(path.join("pi-transcript-search", "index.db")), indexDbPath());
 {
-  const file = path.join(mkdtempSync(path.join(tmpdir(), "pts-harness-")), "index.db");
+  const tempDir = mkdtempSync(path.join(tmpdir(), "pts-harness-"));
+  const file = path.join(tempDir, "index.db");
   const parse = (p: string, h: Harness, pr: string) => adapterFor(h)(p, h, pr);
   const sample = mcpFiles.slice(0, 4);
   {
@@ -302,6 +303,7 @@ check("persistence: the index path is this host's XDG state, never synced", inde
   const mode = (probe2.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode;
   probe2.close();
   check("persistence: the shared index runs in WAL so concurrent sessions do not lock each other", mode === "wal", `journal_mode=${mode}`);
+  rmSync(tempDir, { recursive: true, force: true });
 }
 
 // ---- report -------------------------------------------------------------------

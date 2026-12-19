@@ -1,6 +1,6 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,13 +17,24 @@ const session = L({ type: "session", id: "s1", timestamp: "2026-01-01T00:00:00Z"
 const msg = (text: string): string =>
   L({ type: "message", timestamp: "2026-01-01T00:00:01Z", message: { role: "user", content: text } });
 
+const tempDirs: string[] = [];
+after(() => {
+  for (const d of tempDirs) rmSync(d, { recursive: true, force: true });
+});
+
+function tmp(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
 function makeIndex(dir: string) {
   const db = openIndexDb(path.join(dir, "index.db"));
   return new TranscriptIndex({ db, parse: (p, h, pr, opts) => adapterFor(h)(p, h, pr, opts) });
 }
 
 test("tail refresh parses only the appended bytes and continues L<seq> addresses", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  const dir = tmp();
   const file = path.join(dir, "t.jsonl");
   writeFileSync(file, session + msg("first message"));
   const index = makeIndex(dir);
@@ -53,7 +64,7 @@ test("tail refresh parses only the appended bytes and continues L<seq> addresses
 });
 
 test("rows rewritten by an older build (no source offsets / stale row_seq) are self-healed on the next change", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  const dir = tmp();
   const file = path.join(dir, "t.jsonl");
   writeFileSync(file, session + msg("kept line"));
   const index = makeIndex(dir);
@@ -82,7 +93,7 @@ test("rows rewritten by an older build (no source offsets / stale row_seq) are s
 });
 
 test("a partial trailing line is not indexed until its newline arrives", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  const dir = tmp();
   const file = path.join(dir, "t.jsonl");
   writeFileSync(file, session + msg("complete one"));
   const index = makeIndex(dir);
@@ -104,7 +115,7 @@ test("a partial trailing line is not indexed until its newline arrives", () => {
 });
 
 test("a rewritten file (head fingerprint changed) is re-parsed whole", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  const dir = tmp();
   const file = path.join(dir, "t.jsonl");
   writeFileSync(file, session + msg("original text"));
   const index = makeIndex(dir);
@@ -124,7 +135,7 @@ test("a rewritten file (head fingerprint changed) is re-parsed whole", () => {
 });
 
 test("a rewrite after the head window (boundary fingerprint) is re-parsed whole", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  const dir = tmp();
   const file = path.join(dir, "t.jsonl");
   writeFileSync(file, session + msg("alpha message") + msg("tail end here"));
   const index = makeIndex(dir);
@@ -144,7 +155,7 @@ test("a rewrite after the head window (boundary fingerprint) is re-parsed whole"
 });
 
 test("a shrunken file is re-parsed whole", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  const dir = tmp();
   const file = path.join(dir, "t.jsonl");
   writeFileSync(file, session + msg("one") + msg("two"));
   const index = makeIndex(dir);
@@ -181,7 +192,7 @@ END;
 `;
 
 test("an old-schema index migrates cheaply at open and completes the backfill on the first refresh", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  const dir = tmp();
   const file = path.join(dir, "t.jsonl");
   const body = session + msg("needle one") + msg("needle two") + msg("needle three");
   writeFileSync(file, body);
@@ -218,7 +229,7 @@ test("an old-schema index migrates cheaply at open and completes the backfill on
 });
 
 test("thinking seeks to the row's source line instead of streaming the file", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  const dir = tmp();
   const file = path.join(dir, "t.jsonl");
   writeFileSync(
     file,

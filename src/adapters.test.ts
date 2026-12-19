@@ -1,6 +1,6 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -12,8 +12,15 @@ import { nicknameFor, indexRoster, piRosterId } from "./roster.ts";
 import { readConfig, DEFAULT_CONFIG } from "./config.ts";
 import { discoverStores } from "./stores.ts";
 
+const tempDirs: string[] = [];
+after(() => {
+  for (const d of tempDirs) rmSync(d, { recursive: true, force: true });
+});
+
 function tmp(): string {
-  return mkdtempSync(path.join(tmpdir(), "pts-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  tempDirs.push(dir);
+  return dir;
 }
 
 test("parsePi turns messages and tool calls/results into rows", () => {

@@ -1,6 +1,6 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -8,6 +8,17 @@ import { DatabaseSync } from "node:sqlite";
 import { indexDbPath, openIndexDb } from "./index.ts";
 import { TranscriptIndex } from "./fts.ts";
 import type { Row } from "./row.ts";
+
+const tempDirs: string[] = [];
+after(() => {
+  for (const d of tempDirs) rmSync(d, { recursive: true, force: true });
+});
+
+function tmp(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  tempDirs.push(dir);
+  return dir;
+}
 
 const journalMode = (db: DatabaseSync): string =>
   (db.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode;
@@ -19,7 +30,7 @@ test("indexDbPath is this host's XDG state, so the index is never synced between
 });
 
 test("openIndexDb persists across opens and runs in WAL so sessions share one index", () => {
-  const file = path.join(mkdtempSync(path.join(tmpdir(), "pts-")), "index.db");
+  const file = path.join(tmp(), "index.db");
   const first = openIndexDb(file);
   first.exec("CREATE TABLE marker (x TEXT)");
   first.exec("INSERT INTO marker VALUES ('warm')");
@@ -33,7 +44,7 @@ test("openIndexDb persists across opens and runs in WAL so sessions share one in
 });
 
 test("a sidecar orphan above max(id) is healed, so the next transcript still indexes", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  const dir = tmp();
   const file = path.join(dir, "t.jsonl");
   writeFileSync(file, "{}\n");
   const db = openIndexDb(path.join(dir, "index.db"));
@@ -63,7 +74,7 @@ test("a sidecar orphan above max(id) is healed, so the next transcript still ind
 });
 
 test("the sidecar follows rows through replaces of differing size", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  const dir = tmp();
   const file = path.join(dir, "t.jsonl");
   writeFileSync(file, "{}\n");
   let size = 1;
@@ -88,7 +99,7 @@ test("the sidecar follows rows through replaces of differing size", () => {
 });
 
 test("an unusable index is moved aside, not fatal: the session still gets a working index", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "pts-"));
+  const dir = tmp();
   const corrupt = path.join(dir, "index.db");
   writeFileSync(corrupt, "not a sqlite database, just bytes");
   const db = openIndexDb(corrupt);
