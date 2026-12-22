@@ -173,6 +173,27 @@ function seedFromFile(path: string, knownSize: number): {
   }
 }
 
+/**
+ * FTS5's query parser, not the tokenizer, is what chokes on ordinary words: a bare `-` is the NOT
+ * operator (and a column separator inside an identifier), and a `.` is syntax, so a hyphenated or
+ * dotted term like `web-node` or `x402-list.com` fails with "no such column" or a parse error before
+ * `porter unicode61` ever sees it. Quote each such token into a phrase; leave barewords, already-
+ * quoted phrases, the AND/OR/NOT/NEAR operators, parens and trailing `*` prefix wildcards alone. A
+ * leading `-` stays the NOT operator. Exported for tests.
+ */
+export function sanitizeFtsQuery(query: string): string {
+  return query.replace(/("(?:[^"]|"")*"|'(?:[^']|'')*'|[^\s"'()]+)/g, (token) => {
+    if (token[0] === '"' || token[0] === "'") return token; // an already-quoted phrase, verbatim
+    const wild = token.endsWith("*") ? "*" : ""; // a prefix wildcard rides outside the quotes
+    const core = wild ? token.slice(0, -1) : token;
+    if (core === "" || /^-?[A-Za-z0-9_]+$/.test(core)) return token; // bare "*" or a safe bareword
+    const neg = core.startsWith("-") ? "-" : ""; // keep a leading NOT operator outside the phrase
+    const body = neg ? core.slice(1) : core;
+    if (body === "") return token;
+    return `${neg}"${body.replace(/"/g, '""')}"${wild}`;
+  });
+}
+
 export class TranscriptIndex {
   private db: DatabaseSync;
   private parse: IndexDeps["parse"];
@@ -454,7 +475,7 @@ export class TranscriptIndex {
       WHERE rows_fts MATCH ? AND r.project = ?
       ORDER BY rank
       LIMIT ?`;
-    return (this.db.prepare(sql).all(query, project, limit) as unknown as (Row & { rank: number })[]);
+    return (this.db.prepare(sql).all(sanitizeFtsQuery(query), project, limit) as unknown as (Row & { rank: number })[]);
   }
 
   /** Fetch the full row(s) for an address (the `read` action). */

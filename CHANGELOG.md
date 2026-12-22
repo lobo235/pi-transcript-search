@@ -5,6 +5,17 @@ pi-transcript-search: a read-only pi tool that searches every agent's past trans
 
 SemVer + tags. The format follows Keep a Changelog.
 
+## [v0.1.5] - 2026-12-21
+
+### Fixed
+
+- **Hyphenated and dotted search terms**: FTS5's query parser, not the tokenizer, reads a bare `-`
+  as the NOT operator and a `.` as syntax, so an ordinary term like `web-node`, `x402-list.com` or
+  `2026-12-15` failed with "no such column" or a parse error before `search` ever matched it.
+  `sanitizeFtsQuery` now quotes each such token into a phrase before the MATCH, leaving barewords,
+  already-quoted phrases, the AND/OR/NOT/NEAR operators, parens and trailing `*` prefix wildcards
+  untouched.
+
 ## [v0.1.4] - 2026-12-18
 
 ### Fixed

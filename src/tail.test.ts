@@ -6,7 +6,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { openIndexDb } from "./index.ts";
-import { TranscriptIndex } from "./fts.ts";
+import { TranscriptIndex, sanitizeFtsQuery } from "./fts.ts";
 import { parsePi, adapterFor } from "./adapters.ts";
 import { registerTool } from "./tool.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -258,5 +258,32 @@ test("thinking seeks to the row's source line instead of streaming the file", as
   );
   const out = await spec!.execute("t1", { action: "thinking", address: hit.address, path: hit.path });
   assert.match(out.content.map((c) => c.text).join("\n"), /private chain of thought/);
+  index.close();
+});
+
+test("sanitizeFtsQuery quotes hyphenated and dotted terms but leaves barewords, operators and wildcards", () => {
+  assert.equal(sanitizeFtsQuery("web-node"), '"web-node"');
+  assert.equal(sanitizeFtsQuery("x402-list.com"), '"x402-list.com"');
+  assert.equal(sanitizeFtsQuery("2026-12-15"), '"2026-12-15"');
+  assert.equal(sanitizeFtsQuery("web-node*"), '"web-node"*');
+  assert.equal(sanitizeFtsQuery("deploy job status"), "deploy job status");
+  assert.equal(sanitizeFtsQuery("pi*"), "pi*");
+  assert.equal(sanitizeFtsQuery("pi OR orc"), "pi OR orc");
+  assert.equal(sanitizeFtsQuery("a AND b-c"), 'a AND "b-c"');
+  assert.equal(sanitizeFtsQuery('-deploy'), "-deploy");
+  assert.equal(sanitizeFtsQuery('"already quoted"'), '"already quoted"');
+});
+
+test("search finds hyphenated and dotted terms instead of erroring on FTS5 syntax", () => {
+  const dir = tmp();
+  const file = path.join(dir, "t.jsonl");
+  writeFileSync(file, session + msg("deployed to web-node and x402-list.com on 2026-12-15"));
+  const index = makeIndex(dir);
+  index.reindexFile(file, "pi", "p", "s1");
+  // Before sanitizeFtsQuery these threw "no such column: dev" / a syntax error from FTS5's parser.
+  assert.equal(index.search("p", "web-node", 5).length, 1, "hyphenated term is found");
+  assert.equal(index.search("p", "x402-list.com", 5).length, 1, "dotted term is found");
+  assert.equal(index.search("p", "2026-12-15", 5).length, 1, "date-like hyphenated term is found");
+  assert.equal(index.search("p", "deployed", 5).length, 1, "a plain bareword still works");
   index.close();
 });
