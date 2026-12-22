@@ -5,6 +5,14 @@ pi-transcript-search: a read-only pi tool that searches every agent's past trans
 
 SemVer + tags. The format follows Keep a Changelog.
 
+## [v0.1.6] - 2026-12-22
+
+### Changed
+
+- **Verified against pi 1.11.0**: the `pi-coding-agent` devDependency is bumped 1.10.0 -> 1.11.0 and
+  recorded in `pi-compat.json`. Typecheck, the unit suite (23 tests) and the load smoke pass
+  unchanged, so no pi contract moved.
+
 ## [v0.1.5] - 2026-12-21
 
 ### Fixed
