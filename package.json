@@ -1,6 +1,6 @@
 {
   "name": "pi-transcript-search",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "A read-only pi tool that searches every agent's past transcripts on the host (pi, Claude Code, codex/cwc, agy) for the current project, with per-message thinking-block access.",
   "type": "module",
   "license": "MIT",
@@ -16,7 +16,7 @@
     "@myko/core": "^6.5.13"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.11.0",
     "@types/node": "^24",
     "typebox": "^1.0.0",
     "typescript": "^5.7.0"
