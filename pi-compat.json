@@ -16,6 +16,14 @@
         "npm test on the vendored pi: typecheck, the unit suite (adapters, FTS5 index, project scoping, roster bridge, config, extra-store discovery), and the load smoke",
         "the load smoke resolves the pinned pi-coding-agent and loads src/index.ts through pi's jiti transform, asserting the default export is the extension factory"
       ]
+    },
+    {
+      "pi": "1.12.0",
+      "date": "2026-12-26",
+      "how": [
+        "npm test on the vendored pi 1.12.0 (typecheck, unit suite, load smoke)",
+        "worktree off origin/main"
+      ]
     }
   ]
 }
