@@ -5,6 +5,12 @@ pi-transcript-search: a read-only pi tool that searches every agent's past trans
 
 SemVer + tags. The format follows Keep a Changelog.
 
+## [v0.1.7] - 2026-12-26
+
+### Changed
+
+- pi **1.12.0** is verified and recorded in `pi-compat.json`. No extension contract moved: `npm test` on the vendored pi 1.12.0 (typecheck, unit suite, load smoke), in a worktree off origin/main.
+
 ## [v0.1.6] - 2026-12-22
 
 ### Changed
